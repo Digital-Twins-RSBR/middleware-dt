@@ -63,11 +63,14 @@ from orchestrator.utils import normalize_name
 from django.conf import settings
 from django.utils.text import slugify
 import csv
+import json
 import io
 import requests
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 
 router = Router()
+
+from .graph_queries import compile_scoped_query
 
 from .helpers import (
     _get_user_organizations,
@@ -403,14 +406,14 @@ def get_dtdlmodel(request, system_id: int, dtdlmodel_id: int):
 )
 def neo4j_test(request, system_id: int):
     try:
-        _get_scoped_system_or_404(request, system_id)
+        system_context = _get_scoped_system_or_404(request, system_id)
         if not getattr(settings, 'USE_NEO4J', False):
             raise HttpError(400, "Neo4j integration is disabled (USE_NEO4J=False)")
 
-        sample_query = "MATCH (n) RETURN n LIMIT 25"
+        sample_query = "MATCH (n:SystemContext {system_id: $system_id}) RETURN n LIMIT 1"
 
         def _run_query(q):
-            return db.cypher_query(q)
+            return db.cypher_query(q, {"system_id": system_context.id})
 
         timeout_val = getattr(settings, 'CYPHER_QUERY_TIMEOUT', 10)
         try:
@@ -1317,7 +1320,7 @@ def query_temporal_data(request, system_id: int, payload: InfluxTemporalQuerySch
         if not dtip.device_property or not getattr(dtip.device_property, 'device', None) or not getattr(dtip.device_property.device, 'identifier', None):
             raise HttpError(409, "Digital twin property is not bound to a device")
         device_identifier = dtip.device_property.device.identifier
-        property_name = property_name or (dtip.property.name if dtip.property else None)
+        property_name = property_name or dtip.device_property.name
     elif getattr(payload, 'dtinstance_id', None) and getattr(payload, 'property_name', None):
         dtip = DigitalTwinInstanceProperty.objects.filter(
             dtinstance__model__system=system_context,
@@ -1329,7 +1332,7 @@ def query_temporal_data(request, system_id: int, payload: InfluxTemporalQuerySch
         if not dtip.device_property or not getattr(dtip.device_property, 'device', None) or not getattr(dtip.device_property.device, 'identifier', None):
             raise HttpError(409, "Digital twin property is not bound to a device")
         device_identifier = dtip.device_property.device.identifier
-        property_name = payload.property_name
+        property_name = dtip.device_property.name
     else:
         device_identifier = payload.device_identifier
 
@@ -1358,20 +1361,20 @@ def query_temporal_data(request, system_id: int, payload: InfluxTemporalQuerySch
     measurement = payload.measurement or "latency_measurement"
     limit = max(1, min(int(payload.limit), 5000))
     if payload.start and payload.stop:
-        range_clause = f'|> range(start: time(v: "{payload.start}"), stop: time(v: "{payload.stop}"))'
+        range_clause = f'|> range(start: time(v: {json.dumps(payload.start)}), stop: time(v: {json.dumps(payload.stop)}))'
     else:
         last_minutes = max(1, int(payload.last_minutes))
         range_clause = f"|> range(start: -{last_minutes}m)"
 
     field_filter = ""
     if property_name:
-        field_filter = f'|> filter(fn: (r) => r["_field"] == "{property_name}")'
+        field_filter = f'|> filter(fn: (r) => r["_field"] == {json.dumps(property_name)})'
 
     flux_query = (
-        f'from(bucket: "{influx_bucket}")\n'
+        f'from(bucket: {json.dumps(influx_bucket)})\n'
         f'{range_clause}\n'
-        f'|> filter(fn: (r) => r["_measurement"] == "{measurement}")\n'
-        f'|> filter(fn: (r) => r["sensor"] == "{payload.device_identifier}")\n'
+        f'|> filter(fn: (r) => r["_measurement"] == {json.dumps(measurement)})\n'
+        f'|> filter(fn: (r) => r["sensor"] == {json.dumps(device_identifier)})\n'
         f'{field_filter}\n'
         f'|> sort(columns: ["_time"], desc: false)\n'
         f'|> limit(n: {limit})'
@@ -1411,7 +1414,7 @@ def query_temporal_data(request, system_id: int, payload: InfluxTemporalQuerySch
 
     return InfluxTemporalQueryResponseSchema(
         system_id=system_context.id,
-        device_identifier=payload.device_identifier,
+        device_identifier=device_identifier,
         points=points,
     )
 
@@ -1419,8 +1422,8 @@ def query_temporal_data(request, system_id: int, payload: InfluxTemporalQuerySch
 @router.post(
     "/systems/{system_id}/instances/query/",
     tags=["Orchestrator"],
-    summary="Execute scoped Cypher query",
-    description="Executes a Cypher query anchored on dt_filter nodes constrained to the requested system context.",
+    summary="Execute a scoped read-only graph traversal",
+    description="Accepts one-hop MATCH traversals from dt_filter, variable/property/count projections and optional LIMIT. Other Cypher clauses are rejected; neighboring nodes are constrained to the requested system.",
     openapi_extra={
         "requestBody": {
             "content": {
@@ -1469,17 +1472,18 @@ def execute_cypher_query(request, system_id: int, payload: CypherQuerySchema):
 
     try:
         system_context = _get_scoped_system_or_404(request, system_id)
-        if "dt_filter" not in payload.query:
-            raise HttpError(400, "Cypher query must reference alias 'dt_filter' to keep system scoping")
-
-        filtered_query = f'''
-        MATCH (system:SystemContext {{system_id: {system_context.id}}})-[:CONTAINS]->(dt_filter:DigitalTwin)
-        WITH dt_filter
-        {payload.query}
-        '''
+        if not getattr(settings, 'USE_NEO4J', False):
+            raise HttpError(400, "Neo4j integration is disabled (USE_NEO4J=False)")
+        try:
+            filtered_query, query_params = compile_scoped_query(
+                payload.query, system_context.id,
+                max_rows=getattr(settings, 'CYPHER_QUERY_MAX_ROWS', 1000),
+            )
+        except ValueError as exc:
+            raise HttpError(400, str(exc))
 
         def _run_query(q):
-            return db.cypher_query(q)
+            return db.cypher_query(q, query_params)
 
         timeout_val = getattr(settings, 'CYPHER_QUERY_TIMEOUT', 10)
         max_rows = getattr(settings, 'CYPHER_QUERY_MAX_ROWS', 1000)
@@ -1506,6 +1510,8 @@ def execute_cypher_query(request, system_id: int, payload: CypherQuerySchema):
             results_list = results_list[:max_rows]
 
         return {"results": results_list, "keys": meta}
+    except HttpError:
+        raise
     except neo4j.exceptions.CypherSyntaxError as e:
         raise HttpError(400, str(e))
     except neo4j.exceptions.ServiceUnavailable:
