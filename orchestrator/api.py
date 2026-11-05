@@ -678,9 +678,10 @@ def bind_dtinstance_device(
 
 @router.put(
     "/systems/{system_id}/instances/{dtinstance_id}/properties/{property_id}/",
-    response=DigitalTwinInstancePropertySchema,
+    response={200: DigitalTwinInstancePropertySchema, 400: dict, 409: dict, 502: dict, 504: dict},
     tags=["Orchestrator"],
     summary="Update a causal property of a digital twin instance",
+    description="Sends the associated physical property's write RPC. Returns the acknowledged value; rejects missing bindings/write methods and reports gateway failures as 502 or timeouts as 504. This endpoint is an actuation request, not a device-response callback.",
     openapi_extra={
         "requestBody": {
             "content": {
@@ -722,25 +723,30 @@ def update_causal_property(
         )
 
         # Verifica se a propriedade é causal
-        if not property_obj.causal:
+        if not property_obj.causal():
             raise HttpError(
                 400,
                 f"Property '{property_obj.property.name}' is not causal and cannot be updated.",
             )
 
-        # # Valida o tipo do valor fornecido
-        # expected_type = property_obj.property.type  # Supondo que a tabela Property tem o campo `type`
-        # if not isinstance(payload.value, expected_type):
-        #     raise HttpError(400, f"Invalid value type. Expected {expected_type}, got {type(payload.value)}.")
+        if not property_obj.device_property:
+            raise HttpError(409, "Digital twin property is not bound to a device")
+        if not _scope_system_properties(instance.model.system).filter(
+            pk=property_obj.device_property_id
+        ).exists():
+            raise HttpError(409, "Device property is outside the system organization")
+        if not property_obj.device_property.rpc_write_method:
+            raise HttpError(409, "Device property has no RPC write method configured")
 
-        # Atualiza o valor da propriedade a partir da RESPOSTA do dispositivo.
-        # Não deve repropagar para o device (evita loop/eco de RPC e duplicação de sent_timestamp).
         property_obj.value = payload.value
-        property_obj.save(
-            propagate_to_device=False,
+        rpc_response = property_obj.save(
+            propagate_to_device=True,
             correlation_id=getattr(payload, 'correlation_id', None)
         )
-        
+        if rpc_response is None or rpc_response.status_code != 200:
+            status = 504 if getattr(rpc_response, 'status_code', None) in (408, 504) else 502
+            raise HttpError(status, "Device RPC failed; previous digital value was restored")
+
         # Captura timestamp de resposta M2S para correção de latência
         try:
             import time

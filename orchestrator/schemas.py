@@ -95,7 +95,7 @@ class DigitalTwinInstancePropertySchema(Schema):
             id=instance.id,
             property=instance.property.name,  # Certifique-se que `name` existe
             value=str(instance.value) if instance.value is not None else None,  # Converte para string
-            is_causal=instance.causal,  # Chama o método da instância do Digital Twin
+            is_causal=instance.causal(),
         )
 
 class DigitalTwinInstanceSchema(ModelSchema):

@@ -391,6 +391,7 @@ class DigitalTwinInstanceProperty(models.Model):
         # Only propagate to the device (which may trigger ThingsBoard RPCs) when
         # explicitly allowed. This avoids synchronous HTTP calls from periodic updaters.
         propagation_time = 0
+        rpc_response = None
         if propagate_to_device and self.id and self.device_property and self.property.isCausal():
             propagation_start = time.time()
             print(f"[{datetime.now().isoformat()}] 🚀 Starting device propagation for '{property_name}' to device '{self.device_property.name}'")
@@ -403,18 +404,20 @@ class DigitalTwinInstanceProperty(models.Model):
             print(f"[{datetime.now().isoformat()}] 📤 Saving to device property: '{old_device_value}' → '{device_property.value}'")
             # Propagate tracing/metrics flags to device property save
             if correlation_id:
-                device_property.save(correlation_id=correlation_id, m2s_sent_logged=m2s_sent_logged)
+                rpc_response = device_property.save(correlation_id=correlation_id, m2s_sent_logged=m2s_sent_logged)
             else:
-                device_property.save(m2s_sent_logged=m2s_sent_logged)
+                rpc_response = device_property.save(m2s_sent_logged=m2s_sent_logged)
             device_save_time = time.time() - device_save_start
             print(f"[{datetime.now().isoformat()}] ✅ Device property save completed in {device_save_time:.3f}s")
             
-            # Check if device changed the value back
+            # Persist the acknowledged physical value on success, or restore the
+            # exact previous digital value on failure (including an empty value).
             verification_start = time.time()
-            if device_property.value != self.value:
-                print(f"[{datetime.now().isoformat()}] ⚠️ Device property value changed during save: '{self.value}' → '{device_property.value}'")
-                self.value = old_value if old_value else device_property.value if device_property.value else ''
-                super().save(*args, **kwargs)
+            if rpc_response is not None and rpc_response.status_code == 200:
+                self.value = device_property.value
+            else:
+                self.value = old_value
+            super().save(*args, **kwargs)
             verification_time = time.time() - verification_start
             
             propagation_time = time.time() - propagation_start
@@ -435,6 +438,8 @@ class DigitalTwinInstanceProperty(models.Model):
             print(f"[{datetime.now().isoformat()}] 🐌 SLOW SAVE WARNING: Property '{property_name}' took {total_save_time:.3f}s (threshold: 1.0s)")
         if propagation_time > 0.5:
             print(f"[{datetime.now().isoformat()}] 🐌 SLOW PROPAGATION WARNING: Property '{property_name}' propagation took {propagation_time:.3f}s (threshold: 0.5s)")
+
+        return rpc_response
 
     @classmethod
     def dedupe_for_instance(cls, dtinstance):

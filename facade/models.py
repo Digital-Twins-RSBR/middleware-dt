@@ -398,12 +398,16 @@ class Property(models.Model):
         
         value_processing_start = time.time()
         if success:
-            response_json = response.json()
-            new_value = str(response_json.get(self.name))
-            print(f"[{datetime.now().isoformat()}] ✅ RPC response for '{property_name}': {new_value}")
-            self.value = new_value
-        else:
-            print(f"[{datetime.now().isoformat()}] ❌ RPC failed for '{property_name}', keeping old value: {old_value}")
+            try:
+                response_json = response.json()
+                if not isinstance(response_json, dict) or self.name not in response_json or response_json[self.name] is None:
+                    raise ValueError("RPC response does not contain the property value")
+                self.value = str(response_json[self.name])
+            except (ValueError, TypeError):
+                # A HTTP 200 without a usable property value is not confirmation.
+                success = False
+                response = self._create_mock_response(status_code=502)
+        if not success:
             self.value = old_value
         value_processing_time = time.time() - value_processing_start
         
@@ -422,10 +426,11 @@ class Property(models.Model):
                 request_id = self.last_payload.get('request_id')
             if request_id is None and hasattr(self, 'request_id'):
                 request_id = getattr(self, 'request_id')
-            self.write_influx(request_id=request_id)
-            # Também registra received_timestamp em latency_measurement (M2S) para pareamento
-            # Use correlation_id for end-to-end tracing if available
-            self.write_latency_received(request_id=request_id, correlation_id=correlation_id)
+            try:
+                self.write_influx(request_id=request_id)
+                self.write_latency_received(request_id=request_id, correlation_id=correlation_id)
+            except Exception as exc:
+                print(f"[M2S] Failed to record RPC metrics: {exc}")
             influx_time = time.time() - influx_start
             print(f"[{datetime.now().isoformat()}] 📈 InfluxDB write para '{property_name}' e latency_measurement completed in {influx_time:.3f}s")
         
