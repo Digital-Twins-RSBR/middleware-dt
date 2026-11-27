@@ -1,0 +1,45 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MidDiTS · API Explorer</title>
+  <link rel="icon" href="{% static 'middts/logo.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'ninja/swagger-ui.css' %}">
+  <link rel="stylesheet" href="{% static 'middts/docs.css' %}">
+</head>
+<body data-csrf-token="{% if add_csrf %}{{ csrf_token }}{% endif %}" data-api-csrf="{% if add_csrf %}true{% else %}false{% endif %}">
+  <a class="skip-link" href="#swagger-ui">Ir para os endpoints</a>
+  <header class="topbar">
+    <a class="brand" href="{% url 'index' %}"><img src="{% static 'middts/logo.svg' %}" width="44" height="44" alt=""><span>MidDiTS<small>Digital Twin Middleware</small></span></a>
+    <nav aria-label="Navegação principal"><a class="active" href="#swagger-ui" aria-current="page">API Explorer</a><a href="{% url 'admin:index' %}">Administrativo <span aria-hidden="true">↗</span></a></nav>
+    <div class="session">
+      {% if user.is_authenticated %}<span class="avatar" aria-hidden="true">{{ user.get_username|first|upper }}</span><span><strong>{{ user.get_username }}</strong><small>Sessão Django{% if user.is_superuser %} · Superusuário{% elif user.is_staff %} · Equipe{% endif %}</small></span>
+      {% else %}<span><strong>Visitante</strong><small>Sem sessão Django</small></span><a class="session-login" href="{% url 'admin:login' %}?next={{ request.path|urlencode }}">Entrar</a>{% endif %}
+    </div>
+  </header>
+  <main class="workspace">
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">DESENVOLVEDORES / DOCUMENTAÇÃO INTERATIVA</p><h1 id="page-title">Conecte o físico ao digital.</h1><p>Explore os recursos do MidDiTS, consulte seus gêmeos digitais e experimente a API.</p></div>
+      <a id="schema-link" class="button secondary" href="{% url api.urls_namespace|add:':openapi-json' %}">OpenAPI JSON <span aria-hidden="true">↗</span></a>
+    </section>
+    <div class="resource-grid" aria-label="Módulos da API">
+      <a class="resource" href="#/Core"><span class="resource-number">01 / CORE</span><strong>Organize sua integração</strong><span>Organizações, usuários e gateways <span aria-hidden="true">→</span></span></a>
+      <a class="resource" href="#/Facade"><span class="resource-number">02 / THINGS FACADE</span><strong>Conecte seus dispositivos</strong><span>Descoberta e comandos remotos <span aria-hidden="true">→</span></span></a>
+      <a class="resource" href="#/Orchestrator"><span class="resource-number">03 / ORCHESTRATION</span><strong>Explore seus digital twins</strong><span>Modelos, associações e consultas <span aria-hidden="true">→</span></span></a>
+    </div>
+    <section class="auth-panel" aria-labelledby="auth-title">
+      <div class="auth-heading"><div><h2 id="auth-title">Autenticação da API</h2><p>A sessão Django e o JWT das requisições são independentes. Configure o token para testar os endpoints.</p></div><span id="token-status" class="status" role="status">JWT não configurado</span></div>
+      <details><summary>Configurar token de acesso</summary>
+        <form id="token-form"><label for="access-token">Access token JWT</label><div class="token-controls"><input id="access-token" type="password" autocomplete="off" spellcheck="false" placeholder="Cole o access token, sem o prefixo Bearer" aria-describedby="token-help"><button type="submit" class="button">Usar token</button><button id="clear-token" type="button" class="button secondary">Limpar</button></div><p id="token-help">Obtenha o token em <a href="#/Authentication">Authentication</a>. O token fica apenas na memória desta página e é removido ao recarregar.</p></form>
+      </details>
+    </section>
+    <section class="api-section" aria-label="Endpoints"><div class="section-heading"><h2>Referência da API</h2><span>Busque uma rota e expanda para ver exemplos e schemas.</span></div><div id="swagger-ui" tabindex="-1"></div><p id="swagger-error" hidden role="alert">Não foi possível carregar o explorador. Recarregue a página e verifique os arquivos estáticos.</p></section>
+    <footer>MidDiTS <span>Modelar. Conectar. Orquestrar.</span><a href="{% url 'admin:index' %}">Abrir administrativo ↗</a></footer>
+  </main>
+  <script type="application/json" id="swagger-settings">{{ swagger_settings|safe }}</script>
+  <script src="{% static 'ninja/swagger-ui-bundle.js' %}"></script>
+  <script src="{% static 'middts/docs.js' %}"></script>
+</body>
+</html>

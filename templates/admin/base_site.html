@@ -1,0 +1,6 @@
+{% extends "admin/base.html" %}
+{% load static %}
+{% block title %}{{ title }} | MidDiTS{% endblock %}
+{% block extrahead %}{{ block.super }}<link rel="icon" href="{% static 'middts/logo.svg' %}" type="image/svg+xml"><link rel="stylesheet" href="{% static 'middts/admin.css' %}">{% endblock %}
+{% block branding %}<div id="site-name"><a class="middts-brand" href="{% url 'admin:index' %}"><img src="{% static 'middts/logo.svg' %}" width="42" height="42" alt=""><span>MidDiTS<small>Digital Twin Middleware</small></span></a></div>{% endblock %}
+{% block nav-global %}<nav class="middts-admin-nav" aria-label="MidDiTS"><a href="/api/docs">API Explorer ↗</a></nav>{% endblock %}

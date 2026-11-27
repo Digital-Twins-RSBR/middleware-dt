@@ -4,6 +4,7 @@ from django.conf import settings
 from django.urls import path, include
 from core.api import router as core_router
 from core.views import index 
+from core.docs import MidDiTSSwagger
 from facade.api import router as facade_router
 from orchestrator.api import router as orchestrator_router
 from ninja import NinjaAPI, Redoc
@@ -14,7 +15,9 @@ import os
 
 # api = NinjaAPI(docs=Redoc())
 # Expor esquema de segurança OpenAPI para permitir 'Authorize' (Bearer JWT)
-api = NinjaAPI(openapi_extra={
+api = NinjaAPI(title="MidDiTS API", version="1.0.0",
+    description="Modelagem, integração IoT e consultas de digital twins.",
+    docs=MidDiTSSwagger(), openapi_extra={
     "components": {
         "securitySchemes": {
             "bearerAuth": {

@@ -1270,31 +1270,34 @@ def apply_autobinding(request, system_id: int, payload: AutoBindingApplyRequestS
     response=InfluxTemporalQueryResponseSchema,
     tags=["Orchestrator"],
     summary="Query temporal data from InfluxDB",
-    description="Queries time series with organization and system scope checks. Requires device_identifier for strict scoping.",
+    description="Queries time series with organization and system scope checks. Provide dt_property_id to automatically resolve the associated physical device and property field; device_identifier is not required in this mode. Alternatively, provide dtinstance_id with property_name, or device_identifier directly. The device must be bound to the requested system. Example IDs are illustrative and must refer to existing resources before execution.",
     openapi_extra={
         "requestBody": {
             "content": {
                 "application/json": {
                     "examples": {
+                        "from_dt_property": {
+                            "summary": "Histórico por propriedade digital (últimas 2 horas)",
+                            "description": "Resolves the physical device and field from the current binding. Replace 105 with an existing digital twin property ID in the requested system.",
+                            "value": {
+                                "dt_property_id": 105,
+                                "measurement": "device_data",
+                                "last_minutes": 120,
+                                "limit": 100
+                            }
+                        },
                         "last_2h_temperature": {
+                            "summary": "Histórico por dispositivo físico",
                             "value": {
                                 "device_identifier": "b6ac7f00-6f6c-11ef-987f-9f26ab123456",
                                 "property_name": "temperature",
-                                "measurement": "latency_measurement",
+                                "measurement": "device_data",
                                 "last_minutes": 120,
-                                "limit": 300
-                            }
-                        }
-                        ,
-                        "from_dt_property": {
-                            "value": {
-                                "dt_property_id": 42,
-                                "measurement": "latency_measurement",
-                                "last_minutes": 60,
-                                "limit": 200
+                                "limit": 100
                             }
                         },
                         "from_dtinstance_and_property": {
+                            "summary": "Histórico por instância e propriedade digital",
                             "value": {
                                 "dtinstance_id": 15,
                                 "property_name": "status",

@@ -5,6 +5,8 @@ PUBLIC_GIT_CLONE = env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TER
 SIMULATOR_CONTEXT ?= $(shell if [ -d ./iot_simulator ]; then echo ./iot_simulator; elif [ -d ../iot_simulator ]; then echo ../iot_simulator; else echo ""; fi)
 CLIENT_CONTEXT ?= $(shell if [ -d ./middts-client ]; then echo ./middts-client; elif [ -d ../middts-client ]; then echo ../middts-client; else echo ""; fi)
 COMPOSE_WITH_CONTEXT = SIMULATOR_CONTEXT="$(SIMULATOR_CONTEXT)" CLIENT_CONTEXT="$(CLIENT_CONTEXT)" $(COMPOSE)
+# Optional service selection for restart/logs. Empty keeps their existing defaults.
+SERVICES ?=
 
 .PHONY: help deps build-with-deps ensure-simulator-context ensure-client-context ensure-build-contexts build build-refresh build-nocache up down restart logs migrate collectstatic shell sim-up sim-down client-up client-down client-build update db-backup deploy clean fullclean prune-safe prune-all space-report seed-house reset-house seed-gateway discover-gateways discover-devices seed-house-devices
 
@@ -13,6 +15,9 @@ help:
 	@echo "Main flow: make build && make up"
 	@echo "Bootstrap: deps build-with-deps"
 	@echo "Targets: deps build-with-deps build build-refresh build-nocache up down restart logs migrate collectstatic shell sim-up sim-down client-build client-up client-down update db-backup deploy clean fullclean prune-safe prune-all space-report seed-house reset-house seed-gateway discover-devices seed-house-devices"
+	@echo "Restart: make restart (middleware + nginx), or make restart SERVICES=simulator"
+	@echo "Multiple services: make restart SERVICES=\"middleware nginx simulator client\""
+	@echo "Logs: make logs (all), or make logs SERVICES=neo4j"
 	@if [ -n "$(SIMULATOR_CONTEXT)" ]; then echo "Simulator context auto-detected: $(SIMULATOR_CONTEXT)"; else echo "Simulator context not found (expected ./iot_simulator or ../iot_simulator)"; fi
 	@if [ -n "$(CLIENT_CONTEXT)" ]; then echo "Client context auto-detected: $(CLIENT_CONTEXT)"; else echo "Client context not found (expected ./middts-client or ../middts-client)"; fi
 
@@ -141,10 +146,12 @@ space-report:
 	@docker system df -v
 
 restart:
-	$(COMPOSE) restart middleware nginx
+	# Recreate containers so images produced by make build are actually applied.
+	# Keep database services and all named volumes intact.
+	$(COMPOSE_WITH_CONTEXT) --profile simulator --profile client up -d --no-deps --force-recreate $(if $(strip $(SERVICES)),$(SERVICES),middleware nginx)
 
 logs:
-	$(COMPOSE) logs -f --tail=200
+	$(COMPOSE_WITH_CONTEXT) --profile simulator --profile client logs -f --tail=200 $(SERVICES)
 
 migrate:
 	$(COMPOSE) exec -T middleware python manage.py migrate

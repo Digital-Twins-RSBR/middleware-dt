@@ -4,6 +4,11 @@ from django import forms
 from .models import GatewayIOT, Organization, OrganizationMembership
 from .api import check_gateway_access
 
+admin.site.site_header = "MidDiTS"
+admin.site.site_title = "MidDiTS · Administração"
+admin.site.index_title = "Visão geral"
+admin.site.site_url = "/api/docs"
+
 
 def _filter_by_user_organizations(queryset, request, field_name='organization'):
     user = getattr(request, 'user', None)

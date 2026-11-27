@@ -1,0 +1,7 @@
+{% extends "admin/login.html" %}
+{% load static %}
+{% block content %}
+<div class="middts-login-intro"><span class="middts-eyebrow">PAINEL ADMINISTRATIVO</span><h1>Bem-vindo ao MidDiTS</h1><p>Gerencie organizações, dispositivos e digital twins em um só lugar.</p></div>
+{{ block.super }}
+<div class="middts-login-footer"><a href="/api/docs">← Explorar a documentação da API</a><p>Acesso restrito a usuários com permissão administrativa.</p></div>
+{% endblock %}

@@ -285,6 +285,12 @@ class DigitalTwinInstanceProperty(models.Model):
         if self.device_property is not None:
             return  # já está associado
 
+        # Authorizing the API's system does not scope this independent lookup.
+        # Restrict candidates at the model layer, including non-HTTP callers.
+        organization_id = self.dtinstance.model.system.organization_id
+        if organization_id is None:
+            return  # Systems without an organization cannot bind physical properties.
+
         from orchestrator.helpers import compute_similarity
 
         def extract_root_context(hierarchy):
@@ -299,7 +305,11 @@ class DigitalTwinInstanceProperty(models.Model):
         best_match = None
         best_score = 0.0
 
-        for prop in Property.objects.filter(digitaltwininstanceproperty__isnull=True):
+        candidates = Property.objects.filter(
+            digitaltwininstanceproperty__isnull=True,
+            device__organization_id=organization_id,
+        ).select_related('device', 'device__type')
+        for prop in candidates:
             metadata = prop.device.metadata or ""
             device_name_norm = normalize_name(prop.device.name)
             device_type_norm = normalize_name(prop.device.type.name) if prop.device.type else ''
